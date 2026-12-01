@@ -1,6 +1,7 @@
-// Load environment variables FIRST, before any other imports
-import dotenv from 'dotenv'
-dotenv.config()
+// Load environment variables while the module graph is being evaluated.
+// Calling dotenv.config() in the module body is too late for constants that
+// are initialized by statically imported route/service modules.
+import 'dotenv/config'
 
 import express from 'express'
 import cors from 'cors'

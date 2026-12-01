@@ -109,6 +109,28 @@ const upload = multer({
   }
 })
 
+const normalizeVoiceName = value => value
+  .normalize('NFKC')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .toLocaleLowerCase('en-US')
+
+const findVoiceprintWithName = async (db, userId, normalizedName) => {
+  const snapshot = await db
+    .collection('voiceprints')
+    .where('userId', '==', userId)
+    .select('name', 'nameNormalized')
+    .get()
+
+  return snapshot.docs.find(document => {
+    const data = document.data()
+    const existingName = typeof data.nameNormalized === 'string'
+      ? data.nameNormalized
+      : normalizeVoiceName(String(data.name || ''))
+    return existingName === normalizedName
+  })
+}
+
 /**
  * POST /api/enroll
  * Upload enrollment audio and create voiceprint
@@ -146,6 +168,22 @@ router.post(
       )
 
       const userId = req.user.uid
+      const nameNormalized = normalizeVoiceName(name)
+      const db = getFirestore()
+      const duplicateVoiceprint = await findVoiceprintWithName(
+        db,
+        userId,
+        nameNormalized
+      )
+
+      if (duplicateVoiceprint) {
+        return res.status(409).json({
+          success: false,
+          error: 'Voice recording name already exists',
+          code: 'VOICE_NAME_EXISTS',
+          message: `A voice recording named "${name}" already exists. Choose a different name.`
+        })
+      }
 
       let clientFeatures = null
 
@@ -281,6 +319,24 @@ router.post(
           processedAudio.metadata
         )
 
+        // Browser-recorded WebM files may not contain a duration header. The
+        // normalized WAV always has a reliable duration, so enforce bounds
+        // here as the authoritative validation step.
+        const normalizedDuration = Number(processedAudio.metadata?.duration)
+        if (!Number.isFinite(normalizedDuration)) {
+          throw new Error('Unable to determine the processed audio duration')
+        }
+        if (normalizedDuration < 10) {
+          const durationError = new Error('Audio too short. Minimum duration is 10 seconds.')
+          durationError.statusCode = 400
+          throw durationError
+        }
+        if (normalizedDuration > 60) {
+          const durationError = new Error('Audio too long. Maximum duration is 60 seconds.')
+          durationError.statusCode = 400
+          throw durationError
+        }
+
         // Remove original uploaded file
         await cleanupFiles([filePath])
 
@@ -305,9 +361,9 @@ router.post(
           preprocessError
         )
 
-        return res.status(500).json({
+        return res.status(preprocessError.statusCode || 500).json({
           success: false,
-          error: 'Audio processing failed',
+          error: preprocessError.statusCode === 400 ? 'Invalid audio file' : 'Audio processing failed',
           message: preprocessError.message
         })
       }
@@ -582,8 +638,6 @@ router.post(
       // STEP 7: Store voiceprint in Firestore
       // ==================================================
 
-      const db = getFirestore()
-
       const enrollmentId =
         `enroll-${Date.now()}-` +
         Math.random()
@@ -643,6 +697,8 @@ router.post(
             audioUrl,
 
             name: savedName,
+
+            nameNormalized,
 
             enrollmentMeta: {
               name: savedName,
@@ -731,6 +787,8 @@ router.post(
             voiceprintId,
 
             name: savedName,
+
+            nameNormalized,
 
             originalFileName:
               fileName,

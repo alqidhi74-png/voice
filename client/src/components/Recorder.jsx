@@ -12,6 +12,8 @@ const Recorder = ({ onRecordingComplete, minDuration = 10, maxDuration = 60, hid
   const audioChunksRef = useRef([])
   const timerRef = useRef(null)
   const streamRef = useRef(null)
+  const recordingTimeRef = useRef(0)
+  const recordingStartedAtRef = useRef(null)
 
   useEffect(() => {
     return () => {
@@ -35,6 +37,25 @@ const Recorder = ({ onRecordingComplete, minDuration = 10, maxDuration = 60, hid
     }
   }, [audioUrl])
 
+  const stopRecorderNow = () => {
+    if (timerRef.current) {
+      clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+
+    const recorder = mediaRecorderRef.current
+    if (recorder && (recorder.state === 'recording' || recorder.state === 'paused')) {
+      try {
+        // MediaRecorder.stop() emits one final dataavailable event before onstop.
+        // Keep the media tracks alive until onstop so that final chunk is not lost.
+        recorder.stop()
+      } catch (error) {
+        console.error('Error stopping MediaRecorder:', error)
+      }
+    }
+    setIsRecording(false)
+  }
+
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -50,7 +71,8 @@ const Recorder = ({ onRecordingComplete, minDuration = 10, maxDuration = 60, hid
       }
 
       mediaRecorder.onstop = () => {
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
+        const mimeType = mediaRecorder.mimeType || audioChunksRef.current[0]?.type || 'audio/webm'
+        const blob = new Blob(audioChunksRef.current, { type: mimeType })
         setAudioBlob(blob)
         const url = URL.createObjectURL(blob)
         setAudioUrl(url)
@@ -77,27 +99,26 @@ const Recorder = ({ onRecordingComplete, minDuration = 10, maxDuration = 60, hid
         }
       }
 
-      mediaRecorder.start()
+      // Collect a chunk every second. This produces a more robust WebM file and
+      // avoids relying on a single final chunk for long recordings.
+      mediaRecorder.start(1000)
       setIsRecording(true)
       setRecordingTime(0)
+      recordingTimeRef.current = 0
+      recordingStartedAtRef.current = Date.now()
 
       timerRef.current = setInterval(() => {
-        setRecordingTime((prev) => {
-          const newTime = prev + 1
-          // Only auto-stop when max duration is reached
-          if (newTime >= maxDuration) {
-            // Clear interval first to prevent multiple calls
-            if (timerRef.current) {
-              clearInterval(timerRef.current)
-              timerRef.current = null
-            }
-            // Stop recording automatically at max duration
-            stopRecording()
-            return maxDuration
-          }
-          return newTime
-        })
-      }, 1000)
+        const elapsed = Math.min(
+          maxDuration,
+          Math.floor((Date.now() - recordingStartedAtRef.current) / 1000)
+        )
+        recordingTimeRef.current = elapsed
+        setRecordingTime(elapsed)
+
+        if (elapsed >= maxDuration) {
+          stopRecorderNow()
+        }
+      }, 250)
     } catch (error) {
       console.error('Error accessing microphone:', error)
       showToast('Microphone access denied. Please enable microphone permissions.', { type: 'error' })
@@ -107,44 +128,18 @@ const Recorder = ({ onRecordingComplete, minDuration = 10, maxDuration = 60, hid
 
   const stopRecording = () => {
     // Prevent stopping before minimum duration
-    if (recordingTime < minDuration) {
+    if (recordingTimeRef.current < minDuration) {
       return
     }
-
-    // Clear timer first
-    if (timerRef.current) {
-      clearInterval(timerRef.current)
-      timerRef.current = null
-    }
-
-    // Stop MediaRecorder if it exists and is recording
-    if (mediaRecorderRef.current) {
-      const recorder = mediaRecorderRef.current
-      // Check MediaRecorder state directly instead of relying on React state
-      if (recorder.state === 'recording' || recorder.state === 'paused') {
-        try {
-          recorder.stop()
-        } catch (error) {
-          console.error('Error stopping MediaRecorder:', error)
-        }
-      }
-      setIsRecording(false)
-    }
-
-    // Stop stream tracks if still active
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => {
-        if (track.readyState === 'live') {
-          track.stop()
-        }
-      })
-    }
+    stopRecorderNow()
   }
 
   const resetRecording = () => {
     setAudioBlob(null)
     setAudioUrl(null)
     setRecordingTime(0)
+    recordingTimeRef.current = 0
+    recordingStartedAtRef.current = null
     setIsRecording(false)
     if (typeof onReset === 'function') {
       onReset()

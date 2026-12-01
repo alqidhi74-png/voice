@@ -163,8 +163,13 @@ const getAudioMetadata = (filePath) => {
         return
       }
 
+      const parsedDuration = Number(metadata.format.duration)
+
       resolve({
-        duration: metadata.format.duration || 0,
+        // Chrome MediaRecorder WebM files commonly report "N/A" here. FFmpeg
+        // can still decode them, so preserve an unknown duration as null and
+        // validate the normalized WAV duration after preprocessing.
+        duration: Number.isFinite(parsedDuration) ? parsedDuration : null,
         sampleRate: audioStream.sample_rate || TARGET_SAMPLE_RATE,
         channels: audioStream.channels || TARGET_CHANNELS,
         bitrate: metadata.format.bit_rate || 0,
@@ -189,7 +194,7 @@ export const validateAudioFile = async (filePath) => {
     const minDuration = 10
     const maxDuration = 60
     
-    if (metadata.duration < minDuration) {
+    if (Number.isFinite(metadata.duration) && metadata.duration < minDuration) {
       return {
         valid: false,
         error: `Audio too short. Minimum duration is ${minDuration} seconds.`,
@@ -197,7 +202,7 @@ export const validateAudioFile = async (filePath) => {
       }
     }
 
-    if (metadata.duration > maxDuration) {
+    if (Number.isFinite(metadata.duration) && metadata.duration > maxDuration) {
       return {
         valid: false,
         error: `Audio too long. Maximum duration is ${maxDuration} seconds.`,

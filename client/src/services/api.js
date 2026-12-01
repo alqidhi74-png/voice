@@ -58,7 +58,9 @@ export const apiRequest = async (endpoint, options = {}) => {
     }
 
     if (!response.ok) {
-      const error = new Error(data.error || data.message || `HTTP ${response.status}`)
+      // Prefer the detailed server message (for example, the actual audio
+      // validation reason) over its broad error category.
+      const error = new Error(data.message || data.error || `HTTP ${response.status}`)
       error.status = response.status
       error.data = data
       throw error

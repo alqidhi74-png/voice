@@ -7,6 +7,9 @@ import { enrollVoice } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 
+const MIN_RECORDING_DURATION = 10
+const MAX_RECORDING_DURATION = 60
+
 const CRITICAL_FEATURES = Object.freeze([
   { key: 'spectral_mfccs', label: 'MFCC (Abs Mean)' },
   { key: 'temporal_jitter', label: 'Jitter' },
@@ -122,6 +125,7 @@ const Enroll = () => {
   const [duration, setDuration] = useState(0)
   const [volume, setVolume] = useState(1)
   const [voiceName, setVoiceName] = useState('My Voice Recording')
+  const [recorderKey, setRecorderKey] = useState(0)
   const audioRef = useRef(null)
 
   const handleRecordingComplete = async (blob) => {
@@ -141,6 +145,14 @@ const Enroll = () => {
     try {
       const extractedFeatures = await extractAudioFeatures(blob)
       setFeatures(extractedFeatures)
+      const actualDuration = Number(extractedFeatures?.duration)
+      if (Number.isFinite(actualDuration) && actualDuration < MIN_RECORDING_DURATION) {
+        setError(
+          `Audio too short. Recorded ${actualDuration.toFixed(1)} seconds; minimum duration is ${MIN_RECORDING_DURATION} seconds.`
+        )
+      } else if (Number.isFinite(actualDuration) && actualDuration > MAX_RECORDING_DURATION) {
+        setError(`Audio too long. Maximum duration is ${MAX_RECORDING_DURATION} seconds.`)
+      }
     } catch (featureError) {
       console.error('Failed to analyze recording:', featureError)
       showToast('Could not extract preview features. You can still upload your recording.', { type: 'warning' })
@@ -177,7 +189,11 @@ const Enroll = () => {
       }
     }
     
-    const updateDuration = () => setDuration(audio.duration)
+    const updateDuration = () => {
+      if (Number.isFinite(audio.duration)) {
+        setDuration(audio.duration)
+      }
+    }
     const handleEnded = () => {
       setIsPlaying(false)
       if (animationFrameId) {
@@ -238,7 +254,7 @@ const Enroll = () => {
   }
 
   const formatTime = (seconds) => {
-    if (!seconds || isNaN(seconds)) return '0:00'
+    if (!Number.isFinite(Number(seconds)) || Number(seconds) <= 0) return '0:00'
     const mins = Math.floor(seconds / 60)
     const secs = Math.floor(seconds % 60)
     return `${mins}:${secs.toString().padStart(2, '0')}`
@@ -267,6 +283,16 @@ const Enroll = () => {
       if (!extractedFeatures) {
         extractedFeatures = await extractAudioFeatures(audioBlob)
         setFeatures(extractedFeatures)
+      }
+
+      const actualDuration = Number(extractedFeatures?.duration)
+      if (Number.isFinite(actualDuration) && actualDuration < MIN_RECORDING_DURATION) {
+        throw new Error(
+          `Audio too short. Recorded ${actualDuration.toFixed(1)} seconds; minimum duration is ${MIN_RECORDING_DURATION} seconds.`
+        )
+      }
+      if (Number.isFinite(actualDuration) && actualDuration > MAX_RECORDING_DURATION) {
+        throw new Error(`Audio too long. Maximum duration is ${MAX_RECORDING_DURATION} seconds.`)
       }
 
       // Send audio to backend API for processing
@@ -338,6 +364,7 @@ const Enroll = () => {
     setDuration(0)
     setVoiceName('My Voice Recording')
     setIsAnalyzing(false)
+    setRecorderKey((key) => key + 1)
     // Revoke the object URL to free memory
     if (audioUrl) {
       URL.revokeObjectURL(audioUrl)
@@ -363,7 +390,13 @@ const Enroll = () => {
 
         {!isEnrolled ? (
           <>
-            <Recorder onRecordingComplete={handleRecordingComplete} minDuration={10} maxDuration={60} hidePlayback={true} />
+            <Recorder
+              key={recorderKey}
+              onRecordingComplete={handleRecordingComplete}
+              minDuration={MIN_RECORDING_DURATION}
+              maxDuration={MAX_RECORDING_DURATION}
+              hidePlayback={true}
+            />
 
             {/* Audio Playback and Confirm Button */}
             {showConfirmButton && audioUrl && !isProcessing && (
@@ -401,7 +434,13 @@ const Enroll = () => {
                       {/* Time Display */}
                       <div className="flex-1 flex flex-col items-center justify-center text-text-secondary text-sm font-medium">
                         <span>{formatTime(currentTime)}</span>
-                        <span className="opacity-70">/ {formatTime(duration)}</span>
+                        <span className="opacity-70">
+                          / {formatTime(
+                            Number.isFinite(duration) && duration > 0
+                              ? duration
+                              : Number(features?.duration)
+                          )}
+                        </span>
                       </div>
 
                       {/* Volume Control */}
@@ -448,9 +487,15 @@ const Enroll = () => {
                 <div className="flex flex-col sm:flex-row gap-4 justify-center">
                   <button
                     onClick={handleConfirmAndUpload}
-                    className="px-6 py-3 gradient-primary rounded-2xl font-semibold text-dark glow-hover transition-all shadow-soft-lg"
+                    disabled={
+                      isAnalyzing ||
+                      (Number.isFinite(Number(features?.duration)) &&
+                        (Number(features.duration) < MIN_RECORDING_DURATION ||
+                          Number(features.duration) > MAX_RECORDING_DURATION))
+                    }
+                    className="px-6 py-3 gradient-primary rounded-2xl font-semibold text-dark glow-hover transition-all shadow-soft-lg disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    ✓ Confirm & Upload
+                    {isAnalyzing ? 'Analyzing…' : '✓ Confirm & Upload'}
                   </button>
                   <button
                     onClick={handleReset}

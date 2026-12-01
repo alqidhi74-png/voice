@@ -5,7 +5,7 @@ import { authenticate } from '../middleware/auth.js'
 import { strictLimiter } from '../middleware/rateLimiter.js'
 import { logger } from '../utils/logger.js'
 import { mkdir } from 'fs/promises'
-import { join } from 'path'
+import { extname, join } from 'path'
 import { preprocessAudio, validateAudioFile, cleanupFiles } from '../services/audioPreprocessor.js'
 import { getFirestore } from '../config/firebase.js'
 import { logVerification, getUserAuditEvents } from '../services/auditLogger.js'
@@ -18,19 +18,40 @@ import { createTemporaryFileTracker } from '../services/temporaryFiles.js'
 
 const router = express.Router()
 
-// Configure multer for file uploads
+// Configure multer for voice, audio, and video uploads. FFmpeg extracts the
+// audio stream from video containers during preprocessing.
 const uploadDir = process.env.UPLOAD_DIR || './uploads'
-const maxFileSize = parseInt(process.env.MAX_FILE_SIZE) || 10 * 1024 * 1024 // 10MB default
-const AUDIO_EXTENSIONS = new Map([
+const maxFileSize = parseInt(process.env.MAX_VERIFY_FILE_SIZE) || 50 * 1024 * 1024 // 50MB default
+const MEDIA_EXTENSIONS = new Map([
   ['audio/webm', 'webm'],
   ['audio/wav', 'wav'],
   ['audio/x-wav', 'wav'],
   ['audio/mpeg', 'mp3'],
   ['audio/mp3', 'mp3'],
   ['audio/ogg', 'ogg'],
+  ['audio/mp4', 'm4a'],
   ['audio/m4a', 'm4a'],
-  ['audio/x-m4a', 'm4a']
+  ['audio/x-m4a', 'm4a'],
+  ['audio/aac', 'aac'],
+  ['audio/flac', 'flac'],
+  ['audio/x-flac', 'flac'],
+  ['video/mp4', 'mp4'],
+  ['video/webm', 'webm'],
+  ['video/quicktime', 'mov'],
+  ['video/x-matroska', 'mkv'],
+  ['video/ogg', 'ogv'],
+  ['video/x-msvideo', 'avi'],
+  ['video/mpeg', 'mpeg'],
+  ['video/3gpp', '3gp']
 ])
+const ALLOWED_MEDIA_EXTENSIONS = new Set([
+  'webm', 'wav', 'mp3', 'ogg', 'oga', 'm4a', 'aac', 'flac',
+  'mp4', 'mov', 'mkv', 'ogv', 'avi', 'mpeg', 'mpg', '3gp'
+])
+
+const getOriginalExtension = file => extname(file.originalname || '')
+  .slice(1)
+  .toLowerCase()
 
 // Ensure upload directory exists
 mkdir(uploadDir, { recursive: true }).catch(err => {
@@ -43,17 +64,21 @@ const storage = multer.diskStorage({
   },
   filename: (req, file, cb) => {
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1E9)}`
-    const ext = AUDIO_EXTENSIONS.get(file.mimetype) || 'bin'
+    const originalExtension = getOriginalExtension(file)
+    const ext = MEDIA_EXTENSIONS.get(file.mimetype)
+      || (ALLOWED_MEDIA_EXTENSIONS.has(originalExtension) ? originalExtension : 'bin')
     cb(null, `verify-${req.user.uid}-${uniqueSuffix}.${ext}`)
   }
 })
 
 const fileFilter = (req, file, cb) => {
-  // Accept audio files
-  if (AUDIO_EXTENSIONS.has(file.mimetype)) {
+  const originalExtension = getOriginalExtension(file)
+  if (MEDIA_EXTENSIONS.has(file.mimetype) || ALLOWED_MEDIA_EXTENSIONS.has(originalExtension)) {
     cb(null, true)
   } else {
-    cb(new Error('Invalid audio file type'), false)
+    const error = new Error('Invalid media file type. Upload a supported audio or video file.')
+    error.statusCode = 400
+    cb(error, false)
   }
 }
 
@@ -339,7 +364,7 @@ const normalizeVectorLength = (vector, targetLength) => {
 
 /**
  * POST /api/verify
- * Verify audio against enrolled voiceprint
+ * Verify voice from an audio recording or a video's audio track
  */
 router.post(
   '/',
@@ -359,8 +384,8 @@ router.post(
       if (!req.file) {
         return res.status(400).json({
           success: false,
-          error: 'No audio file provided',
-          message: 'Please upload an audio file'
+          error: 'No media file provided',
+          message: 'Please upload a voice, audio, or video file'
         })
       }
 
@@ -386,6 +411,7 @@ router.post(
         fileName,
         fileSize: req.file.size,
         mimeType: req.file.mimetype,
+        mediaKind: req.file.mimetype?.startsWith('video/') ? 'video' : 'audio',
         ipAddress: req.ip,
         userAgent: req.get('user-agent'),
         initiatedBy: userId,
@@ -446,6 +472,25 @@ router.post(
 
         logger.info('Audio preprocessing completed:', processedAudio.metadata)
 
+        // Container metadata is often missing for browser recordings. The
+        // normalized WAV has a reliable duration, so enforce the limits here.
+        const normalizedDuration = Number(processedAudio.metadata?.duration)
+        if (!Number.isFinite(normalizedDuration)) {
+          const durationError = new Error('Unable to determine the processed audio duration')
+          durationError.statusCode = 400
+          throw durationError
+        }
+        if (normalizedDuration < 10) {
+          const durationError = new Error('Audio too short. Minimum duration is 10 seconds.')
+          durationError.statusCode = 400
+          throw durationError
+        }
+        if (normalizedDuration > 60) {
+          const durationError = new Error('Audio too long. Maximum duration is 60 seconds.')
+          durationError.statusCode = 400
+          throw durationError
+        }
+
         // Cleanup original file after processing
         await cleanupFiles([filePath])
       } catch (preprocessError) {
@@ -462,9 +507,9 @@ router.post(
           },
           preprocessError
         )
-        return res.status(500).json({
+        return res.status(preprocessError.statusCode || 500).json({
           success: false,
-          error: 'Audio processing failed',
+          error: preprocessError.statusCode === 400 ? 'Invalid media duration' : 'Audio processing failed',
           message: preprocessError.message
         })
       }

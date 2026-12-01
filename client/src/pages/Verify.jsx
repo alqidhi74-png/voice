@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { motion } from 'framer-motion'
 import { Navigate } from 'react-router-dom'
 import Recorder from '../components/Recorder'
@@ -11,6 +11,24 @@ import { getVoiceprint } from '../services/userApi'
 import { verifyVoice } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
+
+const MAX_UPLOAD_SIZE = 50 * 1024 * 1024
+const AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'webm'])
+const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'mkv', 'webm', 'ogv', 'avi', 'mpeg', 'mpg', '3gp'])
+const SUPPORTED_MEDIA_TYPES = new Set([
+  'audio/webm', 'audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp3',
+  'audio/ogg', 'audio/mp4', 'audio/m4a', 'audio/x-m4a', 'audio/aac',
+  'audio/flac', 'audio/x-flac', 'video/mp4', 'video/webm',
+  'video/quicktime', 'video/x-matroska', 'video/ogg', 'video/x-msvideo',
+  'video/mpeg', 'video/3gpp'
+])
+const MEDIA_ACCEPT = 'audio/*,video/*,.wav,.mp3,.ogg,.oga,.m4a,.aac,.flac,.webm,.mp4,.mov,.mkv,.ogv,.avi,.mpeg,.mpg,.3gp'
+
+const getFileExtension = file => file?.name?.split('.').pop()?.toLowerCase() || ''
+const isVideoMedia = file => file?.type?.startsWith('video/') || VIDEO_EXTENSIONS.has(getFileExtension(file))
+const isSupportedMedia = file => SUPPORTED_MEDIA_TYPES.has(file?.type) ||
+  AUDIO_EXTENSIONS.has(getFileExtension(file)) || VIDEO_EXTENSIONS.has(getFileExtension(file))
+const formatFileSize = bytes => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
 const isMissingVoiceprintResponse = (responseOrError) => {
   const status = responseOrError?.status
@@ -29,12 +47,29 @@ const Verify = () => {
   const { currentUser } = useAuth()
   const { showToast } = useToast()
   const [audioBlob, setAudioBlob] = useState(null)
+  const [inputMode, setInputMode] = useState('record')
+  const [selectedFile, setSelectedFile] = useState(null)
+  const [previewUrl, setPreviewUrl] = useState(null)
+  const [isDragging, setIsDragging] = useState(false)
+  const [recorderKey, setRecorderKey] = useState(0)
   const [isProcessing, setIsProcessing] = useState(false)
   const [result, setResult] = useState(null)
   const [error, setError] = useState(null)
   // null means that the API check has not produced a definitive answer yet.
   const [hasVoiceprint, setHasVoiceprint] = useState(null)
   const [isCheckingVoiceprint, setIsCheckingVoiceprint] = useState(true)
+  const fileInputRef = useRef(null)
+
+  useEffect(() => {
+    if (!selectedFile) {
+      setPreviewUrl(null)
+      return undefined
+    }
+
+    const nextPreviewUrl = URL.createObjectURL(selectedFile)
+    setPreviewUrl(nextPreviewUrl)
+    return () => URL.revokeObjectURL(nextPreviewUrl)
+  }, [selectedFile])
 
   useEffect(() => {
     if (error) {
@@ -145,6 +180,7 @@ const Verify = () => {
   }
 
   const handleRecordingComplete = (blob) => {
+    setSelectedFile(null)
     setAudioBlob(blob)
     setError(null)
     setResult(null)
@@ -152,10 +188,57 @@ const Verify = () => {
   }
 
   const handleRecorderReset = () => {
+    setSelectedFile(null)
     setAudioBlob(null)
     setError(null)
     setResult(null)
     setIsProcessing(false)
+  }
+
+  const resetMediaSelection = () => {
+    setSelectedFile(null)
+    setAudioBlob(null)
+    setResult(null)
+    setError(null)
+    setIsProcessing(false)
+    setIsDragging(false)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
+  const handleModeChange = mode => {
+    if (mode === inputMode || isProcessing) return
+    resetMediaSelection()
+    setInputMode(mode)
+    setRecorderKey(key => key + 1)
+  }
+
+  const selectMediaFile = file => {
+    resetMediaSelection()
+    if (!file) return
+
+    if (!isSupportedMedia(file)) {
+      setError('Unsupported file. Please choose a common audio or video format.')
+      return
+    }
+    if (file.size > MAX_UPLOAD_SIZE) {
+      setError('File is too large. Maximum upload size is 50 MB.')
+      return
+    }
+
+    setSelectedFile(file)
+    setAudioBlob(file)
+  }
+
+  const handleFileChange = event => {
+    selectMediaFile(event.target.files?.[0])
+  }
+
+  const handleDrop = event => {
+    event.preventDefault()
+    setIsDragging(false)
+    selectMediaFile(event.dataTransfer.files?.[0])
   }
 
   const runVerification = async (blob) => {
@@ -333,6 +416,13 @@ const Verify = () => {
       // Fallback to client-side verification if API fails
       console.warn('API verification failed, falling back to client-side:', apiResult.error)
 
+      // Uploaded files (especially video containers) must be decoded and
+      // validated by the backend. Preserve its useful error instead of trying
+      // browser-only audio decoding and replacing it with a generic failure.
+      if (blob instanceof File) {
+        throw new Error(apiResult.error || 'The uploaded media could not be verified.')
+      }
+
       let storedVoiceprint = null
       let encryptionKey = null
 
@@ -411,7 +501,7 @@ const Verify = () => {
       setResult(verificationResult)
     } catch (err) {
       console.error('Verification error:', err)
-      setError('Failed to verify voice. Please try again.')
+      setError(err.message || 'Failed to verify voice. Please try again.')
     } finally {
       setIsProcessing(false)
     }
@@ -423,7 +513,12 @@ const Verify = () => {
     }
 
     if (!audioBlob) {
-      showToast('Please record your voice before verifying.', { type: 'info' })
+      showToast(
+        inputMode === 'upload'
+          ? 'Please upload a voice, audio, or video file before verifying.'
+          : 'Please record your voice before verifying.',
+        { type: 'info' }
+      )
       return
     }
 
@@ -431,9 +526,8 @@ const Verify = () => {
   }
 
   const handleReset = () => {
-    setAudioBlob(null)
-    setResult(null)
-    setError(null)
+    resetMediaSelection()
+    setRecorderKey(key => key + 1)
   }
 
   const renderSkeleton = () => (
@@ -485,19 +579,145 @@ const Verify = () => {
             Verify Your Voice
           </h1>
           <p className="text-lg text-text-secondary max-w-2xl mx-auto">
-            Record a new voice sample to compare against your enrolled voiceprint 
-            and detect potential deepfake or impersonation attempts.
+            Record your voice or upload a voice, audio, or video file to compare
+            against your enrolled voiceprint and detect potential impersonation attempts.
           </p>
         </motion.div>
 
         {!result && (
           <>
-            <Recorder
-              onRecordingComplete={handleRecordingComplete}
-              onReset={handleRecorderReset}
-              minDuration={10}
-              maxDuration={60}
-            />
+            <div className="max-w-2xl mx-auto mb-6 grid grid-cols-2 gap-2 p-2 card-soft rounded-2xl border border-border/40">
+              <button
+                type="button"
+                onClick={() => handleModeChange('record')}
+                disabled={isProcessing}
+                className={`px-4 py-3 rounded-xl font-semibold transition-all ${
+                  inputMode === 'record'
+                    ? 'gradient-primary text-dark shadow-soft'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-card/70'
+                }`}
+              >
+                Record Voice
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeChange('upload')}
+                disabled={isProcessing}
+                className={`px-4 py-3 rounded-xl font-semibold transition-all ${
+                  inputMode === 'upload'
+                    ? 'gradient-primary text-dark shadow-soft'
+                    : 'text-text-secondary hover:text-text-primary hover:bg-card/70'
+                }`}
+              >
+                Upload Voice / Audio / Video
+              </button>
+            </div>
+
+            {inputMode === 'record' ? (
+              <Recorder
+                key={recorderKey}
+                onRecordingComplete={handleRecordingComplete}
+                onReset={handleRecorderReset}
+                minDuration={10}
+                maxDuration={60}
+              />
+            ) : (
+              <motion.div
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="max-w-3xl mx-auto card-soft rounded-3xl p-6 md:p-8 border border-border/40 shadow-soft-lg"
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept={MEDIA_ACCEPT}
+                  onChange={handleFileChange}
+                  className="hidden"
+                />
+
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      fileInputRef.current?.click()
+                    }
+                  }}
+                  onDragEnter={event => {
+                    event.preventDefault()
+                    setIsDragging(true)
+                  }}
+                  onDragOver={event => event.preventDefault()}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={handleDrop}
+                  className={`cursor-pointer rounded-2xl border-2 border-dashed px-5 py-10 text-center transition-all ${
+                    isDragging
+                      ? 'border-primary bg-primary/10 scale-[1.01]'
+                      : 'border-border hover:border-primary/70 hover:bg-primary/5'
+                  }`}
+                >
+                  <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/15 text-3xl">
+                    ↑
+                  </div>
+                  <h2 className="text-xl font-semibold text-text-primary mb-2">
+                    Upload Voice, Audio, or Video
+                  </h2>
+                  <p className="text-text-secondary text-sm">
+                    Drag and drop a file here, or click to browse
+                  </p>
+                  <p className="mt-3 text-xs text-text-secondary/70">
+                    10–60 seconds · MP3, WAV, M4A, AAC, FLAC, OGG, WebM, MP4, MOV, MKV, AVI · Max 50 MB
+                  </p>
+                </div>
+
+                {selectedFile && previewUrl && (
+                  <div className="mt-6 rounded-2xl border border-border/40 bg-dark/50 p-4">
+                    <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 text-left">
+                        <p className="truncate font-semibold text-text-primary">{selectedFile.name}</p>
+                        <p className="text-xs text-text-secondary">
+                          {isVideoMedia(selectedFile) ? 'Video file' : 'Audio file'} · {formatFileSize(selectedFile.size)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={event => {
+                          event.stopPropagation()
+                          resetMediaSelection()
+                        }}
+                        className="rounded-xl border border-error/50 px-3 py-2 text-sm font-semibold text-error hover:bg-error/10"
+                      >
+                        Remove
+                      </button>
+                    </div>
+
+                    {isVideoMedia(selectedFile) ? (
+                      <video
+                        key={previewUrl}
+                        controls
+                        preload="metadata"
+                        src={previewUrl}
+                        className="max-h-80 w-full rounded-xl bg-black"
+                      >
+                        Your browser cannot preview this video.
+                      </video>
+                    ) : (
+                      <audio
+                        key={previewUrl}
+                        controls
+                        preload="metadata"
+                        src={previewUrl}
+                        className="w-full"
+                      >
+                        Your browser cannot preview this audio.
+                      </audio>
+                    )}
+                  </div>
+                )}
+              </motion.div>
+            )}
 
             {audioBlob && (
               <motion.div
@@ -506,7 +726,9 @@ const Verify = () => {
                 className="mt-6 text-center space-y-4"
               >
                 <p className="text-text-secondary text-sm">
-                  Playback your recording to make sure it sounds clear. When you&apos;re ready, confirm to start verification.
+                  {inputMode === 'upload'
+                    ? 'Preview the selected file, then confirm to extract and verify its voice track.'
+                    : 'Playback your recording to make sure it sounds clear. When you\'re ready, confirm to start verification.'}
                 </p>
                 <button
                   onClick={handleConfirmVerification}
@@ -517,7 +739,11 @@ const Verify = () => {
                       : 'gradient-primary text-dark glow-hover'
                   }`}
                 >
-                  {isProcessing ? 'Verifying...' : 'Confirm & Verify'}
+                  {isProcessing
+                    ? 'Verifying...'
+                    : inputMode === 'upload'
+                    ? 'Upload & Verify'
+                    : 'Confirm & Verify'}
                 </button>
               </motion.div>
             )}

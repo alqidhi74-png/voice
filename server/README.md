@@ -40,6 +40,20 @@ npm start
 
 By default the API listens on `http://localhost:5001`.
 
+### Create the first administrator
+
+The admin page is `/admin`, but it is available only to a Firebase account with
+the `admin` role. Promote an existing registered account with:
+
+```bash
+npm run admin:set-role -- user@example.com admin
+```
+
+The account must sign out and sign in again. To remove the role later, run the
+same command with `user` instead of `admin`. `ADMIN_EMAILS` can still be used as
+a temporary bootstrap setting, but the custom claim created by this command is
+the recommended permanent configuration.
+
 ---
 
 ## 📁 Project Structure (2025-11)

@@ -48,6 +48,15 @@ export const errorHandler = (err, req, res, next) => {
     })
   }
 
+  // Multer/upload errors happen before the route handler runs.
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({
+      success: false,
+      error: 'File too large',
+      message: 'The uploaded file exceeds the allowed size limit'
+    })
+  }
+
   // Default error
   const statusCode = err.statusCode || err.status || 500
   const message = process.env.NODE_ENV === 'production' 

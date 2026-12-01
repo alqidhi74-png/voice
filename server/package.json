@@ -10,6 +10,7 @@
     "setup-env": "node scripts/convert-json-to-env.js",
     "test": "node --test --experimental-test-isolation=none test/security.test.js",
     "check": "node --check src/index.js",
+    "admin:set-role": "node scripts/set-admin-role.js",
     "security:audit": "node scripts/security-audit.js",
     "deploy:indexes": "node scripts/deploy-firestore-indexes.js"
   },
