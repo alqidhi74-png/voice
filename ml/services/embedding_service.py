@@ -759,7 +759,10 @@ class EmbeddingService:
         )
 
 
+# Local development uses the repository manifest; the deployed service bundles a copy.
 manifest_path = Path(__file__).resolve().parents[2] / "config" / "model_manifest.json"
+if not manifest_path.is_file():
+    manifest_path = Path(__file__).resolve().parents[1] / "config" / "model_manifest.json"
 service = EmbeddingService(manifest_path)
 app = FastAPI(title="Embedding Service", version="0.1.0", description="Speaker embedding inference endpoint.")
 

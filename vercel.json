@@ -11,7 +11,7 @@
       "entrypoint": "app:app",
       "functions": {
         "**/*.py": {
-          "includeFiles": "../config/model_manifest.json",
+          "includeFiles": "config/model_manifest.json",
           "maxDuration": 300,
           "excludeFiles": "{evaluation/**,export/**,preprocess/**,model_training.py,embedding-log.txt,**/__pycache__/**,**/*.pyc}"
         }
