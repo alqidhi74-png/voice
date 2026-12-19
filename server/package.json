@@ -13,7 +13,8 @@
     "admin:set-role": "node scripts/set-admin-role.js",
     "security:audit": "node scripts/security-audit.js",
     "deploy:indexes": "node scripts/deploy-firestore-indexes.js",
-    "postinstall": "node scripts/install-media-tools.mjs && node scripts/verify-production-integration.mjs"
+    "postinstall": "node scripts/install-media-tools.mjs",
+    "verify-production-integration": "node scripts/verify-production-integration.mjs"
   },
   "keywords": [
     "voice",

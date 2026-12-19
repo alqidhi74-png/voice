@@ -13,7 +13,8 @@ import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { getVerificationVerdict } from '../utils/verificationVerdict'
 
-const MAX_UPLOAD_SIZE = 50 * 1024 * 1024
+const MAX_UPLOAD_MB = import.meta.env.PROD ? 4 : 50
+const MAX_UPLOAD_SIZE = MAX_UPLOAD_MB * 1024 * 1024
 const AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'webm'])
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'mkv', 'webm', 'ogv', 'avi', 'mpeg', 'mpg', '3gp'])
 const SUPPORTED_MEDIA_TYPES = new Set([
@@ -206,7 +207,7 @@ const Verify = () => {
       return
     }
     if (file.size > MAX_UPLOAD_SIZE) {
-      setError('File is too large. Maximum upload size is 50 MB.')
+      setError(`File is too large. Maximum upload size is ${MAX_UPLOAD_MB} MB.`)
       return
     }
 
@@ -645,7 +646,7 @@ const Verify = () => {
                     Drag and drop a file here, or click to browse
                   </p>
                   <p className="mt-3 text-xs text-text-secondary/70">
-                    10–60 seconds · MP3, WAV, M4A, AAC, FLAC, OGG, WebM, MP4, MOV, MKV, AVI · Max 50 MB
+                    10–60 seconds · MP3, WAV, M4A, AAC, FLAC, OGG, WebM, MP4, MOV, MKV, AVI · Max {MAX_UPLOAD_MB} MB
                   </p>
                 </div>
 
@@ -787,7 +788,7 @@ const Verify = () => {
             </li>
             <li className="flex items-start">
               <span className="text-primary mr-2">•</span>
-              <span>Similarity score &lt;60% = Deepfake | 60% to &lt;85% = Possible Deepfake | ≥85% = Authentic</span>
+              <span>Speaker similarity: &lt;60% = Low match | 60% to &lt;85% = Uncertain match | ≥85% = High match. Anti-spoofing is evaluated separately.</span>
             </li>
             <li className="flex items-start">
               <span className="text-primary mr-2">•</span>

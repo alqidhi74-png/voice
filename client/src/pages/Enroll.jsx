@@ -261,6 +261,10 @@ const Enroll = () => {
   }
 
   const handleConfirmAndUpload = async () => {
+    if (import.meta.env.PROD && audioBlob?.size > 4 * 1024 * 1024) {
+      setError('Recording is too large for online upload (4 MB maximum). Please record a shorter sample.')
+      return
+    }
     if (!audioBlob) {
       setError('No recording found. Please record again.')
       return

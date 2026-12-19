@@ -3,7 +3,61 @@
   "services": {
     "client": {
       "root": "client",
-      "framework": "vite"
+      "framework": "vite",
+      "rewrites": [
+        {
+          "source": "/login",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/register",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/forgot-password",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/reset-password",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/auth/action",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/verify-email",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/security",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/feedback",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/admin",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/enroll",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/verify",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/dashboard",
+          "destination": "/index.html"
+        },
+        {
+          "source": "/profile",
+          "destination": "/index.html"
+        }
+      ]
     },
     "ml": {
       "root": "ml",

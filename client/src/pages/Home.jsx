@@ -321,7 +321,7 @@ const Home = () => {
     {
       number: '01',
       title: 'Enroll Your Voice',
-      description: 'Record a 5-10 second voice sample to create your unique voiceprint.',
+      description: 'Record a 10–60 second voice sample to create your unique voiceprint.',
     },
     {
       number: '02',
@@ -416,7 +416,7 @@ const Home = () => {
               className="text-lg md:text-xl text-text-secondary mb-12 max-w-3xl mx-auto leading-relaxed"
             >
               Our backend-first stack already delivers enrollment, FFmpeg preprocessing, encrypted voiceprint vaulting,
-              score fusion, risk analytics, and audit logging — with ECAPA embeddings and anti-spoof models ready to drop in.
+              score fusion, risk analytics, and audit logging — with ECAPA speaker embeddings and a trained AASIST anti-spoof baseline.
             </motion.p>
 
             {/* CTA Buttons with better styling */}
@@ -545,8 +545,8 @@ const Home = () => {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mt-16">
               {[
                 { value: '57', label: 'biometric features extracted per enrollment', color: 'primary', icon: '🧬' },
-                { value: '85%', label: 'backend completion (Phases 1‑3)', color: 'success', icon: '🛠️' },
-                { value: '40%', label: 'ML integration tracked (embedding + anti-spoof)', color: 'warning', icon: '🔬' },
+                { value: '192', label: 'speaker embedding dimensions', color: 'success', icon: '🛠️' },
+                { value: '2', label: 'trained ML models: speaker embedding and anti-spoof', color: 'warning', icon: '🔬' },
               ].map((stat, index) => (
                 <motion.div
                   key={index}
