@@ -33,11 +33,11 @@ _STUBS = {
 def install():
     original = lazy_loader.attach_stub
 
-    def attach_stub(filename, package_name):
+    def attach_stub(package_name, filename):
         if package_name not in _STUBS or Path(filename).with_suffix(".pyi").is_file():
-            return original(filename, package_name)
+            return original(package_name, filename)
         if version("librosa") != "0.11.0":
-            return original(filename, package_name)
+            return original(package_name, filename)
         submodules = []
         attributes = {}
         for node in ast.parse(_STUBS[package_name]).body:
