@@ -1,7 +1,9 @@
 import admin from 'firebase-admin'
+import { initializeFirestore } from 'firebase-admin/firestore'
 import { logger } from '../utils/logger.js'
 
 let firebaseInitialized = false
+let firestoreInstance = null
 
 /**
  * Initialize Firebase Admin SDK
@@ -71,8 +73,18 @@ export const initializeFirebase = () => {
  * Get Firestore instance
  */
 export const getFirestore = () => {
-  initializeFirebase()
-  return admin.firestore()
+  const app = initializeFirebase()
+
+  if (!firestoreInstance) {
+    // REST avoids long gRPC connection stalls seen on some Windows and
+    // proxied development networks. Snapshot listeners are not used by the
+    // server, so all current Firestore operations remain supported.
+    firestoreInstance = initializeFirestore(app, {
+      preferRest: process.env.FIRESTORE_PREFER_REST !== 'false'
+    })
+  }
+
+  return firestoreInstance
 }
 
 /**

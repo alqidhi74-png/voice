@@ -23,6 +23,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
 import { decryptAudioBlob } from '../services/encryption'
 import { downloadFileAsArrayBuffer } from '../services/storageApi'
+import { getVerificationVerdict, isDeepfakeVerdict } from '../utils/verificationVerdict'
 // Icons as SVG components
 const Trash2 = ({ className }) => (
   <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -124,24 +125,6 @@ const Dashboard = () => {
     }
   }, [audioUrl])
 
-  const mapDecisionToVerdict = (decision, status) => {
-    if (status && status !== 'success') {
-      if (status === 'failure') return 'Failed'
-      if (status === 'processing') return 'Processing'
-    }
-
-    switch (decision) {
-      case 'ACCEPT':
-        return 'Authentic'
-      case 'CHALLENGE':
-        return 'Uncertain'
-      case 'REJECT':
-        return 'Possible Deepfake'
-      default:
-        return decision || 'Unknown'
-    }
-  }
-
   const handleSelectVoiceprint = (voiceprintId) => {
     if (!voiceprintId || voiceprintId === selectedVoiceprintId) {
       return
@@ -169,7 +152,7 @@ const Dashboard = () => {
       id: event.verificationId || event.id,
       verificationId: event.verificationId || event.id,
       similarity,
-      verdict: mapDecisionToVerdict(event.decision, event.status),
+      verdict: getVerificationVerdict(similarity),
       status: event.status || 'unknown',
       decision: event.decision || null,
       timestamp: event.timestamp,
@@ -182,21 +165,25 @@ const Dashboard = () => {
     }
   }
 
-  const normalizeLocalEntry = (item) => ({
-    id: item.id,
-    verificationId: item.verificationId || item.id,
-    similarity: typeof item.similarity === 'number' ? item.similarity : 0,
-    verdict: item.verdict || 'Unknown',
-    status: item.status || 'success',
-    decision: item.decision || null,
-    timestamp: item.timestamp,
-    matchScore: item.matchScore,
-    finalScore: item.finalScore,
-    syntheticScore: item.syntheticScore,
-    riskScore: item.riskScore,
-    metadata: item.metadata || {},
-    error: item.error || null
-  })
+  const normalizeLocalEntry = (item) => {
+    const similarity = typeof item.similarity === 'number' ? item.similarity : 0
+
+    return {
+      id: item.id,
+      verificationId: item.verificationId || item.id,
+      similarity,
+      verdict: getVerificationVerdict(similarity),
+      status: item.status || 'success',
+      decision: item.decision || null,
+      timestamp: item.timestamp,
+      matchScore: item.matchScore,
+      finalScore: item.finalScore,
+      syntheticScore: item.syntheticScore,
+      riskScore: item.riskScore,
+      metadata: item.metadata || {},
+      error: item.error || null
+    }
+  }
 
   const loadData = async () => {
     setHistoryLoading(true)
@@ -582,7 +569,7 @@ const Dashboard = () => {
   const stats = {
     total: successfulHistory.length,
     authentic: successfulHistory.filter((h) => h.verdict === 'Authentic').length,
-    deepfake: successfulHistory.filter((h) => h.verdict === 'Possible Deepfake').length,
+    deepfake: successfulHistory.filter((h) => isDeepfakeVerdict(h.verdict)).length,
     uncertain: successfulHistory.filter((h) => h.verdict === 'Uncertain').length,
     avgSimilarity: successfulHistory.length > 0
       ? Math.round(
@@ -610,7 +597,8 @@ const Dashboard = () => {
   const verdictColors = useMemo(
     () => ({
       Authentic: '#00FF88', // accent
-      'Possible Deepfake': '#00C853', // primary
+      Deepfake: '#FF4D4D',
+      'Possible Deepfake': '#FFD43B',
       Uncertain: '#66FFB2' // mid-toned green
     }),
     []
@@ -644,6 +632,7 @@ const Dashboard = () => {
         case 'Authentic':
           bucket.authentic += 1
           break
+        case 'Deepfake':
         case 'Possible Deepfake':
           bucket.deepfake += 1
           break
@@ -1215,9 +1204,9 @@ const Dashboard = () => {
                         </td>
                         <td className="py-3 px-4">
                           <span className={`font-semibold ${
-                            item.similarity >= 0.75
+                            item.similarity >= 0.85
                               ? 'text-success'
-                              : item.similarity < 0.5
+                              : item.similarity < 0.60
                               ? 'text-error'
                               : 'text-warning'
                           }`}>
@@ -1229,8 +1218,10 @@ const Dashboard = () => {
                             className={`px-3 py-1 rounded-full text-xs font-semibold ${
                               item.verdict === 'Authentic'
                                 ? 'bg-success bg-opacity-20 text-success'
-                                : item.verdict === 'Possible Deepfake'
+                                : item.verdict === 'Deepfake'
                                 ? 'bg-error bg-opacity-20 text-error'
+                                : item.verdict === 'Possible Deepfake'
+                                ? 'bg-warning bg-opacity-20 text-warning'
                                 : item.verdict === 'Uncertain'
                                 ? 'bg-warning bg-opacity-20 text-warning'
                                 : 'bg-card border border-border text-text-secondary'

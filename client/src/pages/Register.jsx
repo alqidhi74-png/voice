@@ -22,6 +22,7 @@ const Register = () => {
     password: false,
     confirmPassword: false
   })
+  const [termsAccepted, setTermsAccepted] = useState(false)
   const [error, setError] = useState('')
   const togglePasswordVisibility = (field) => {
     setShowPassword(prev => ({
@@ -76,6 +77,11 @@ const Register = () => {
       return
     }
 
+    if (!termsAccepted) {
+      setError('You must agree to the Terms and Conditions and Privacy Policy')
+      return
+    }
+
     setLoading(true)
 
     // Prepare user data for backend
@@ -107,6 +113,12 @@ const Register = () => {
 
   const handleGoogleSignIn = async () => {
     setError('')
+
+    if (!termsAccepted) {
+      setError('You must agree to the Terms and Conditions and Privacy Policy')
+      return
+    }
+
     setSocialLoading(prev => ({ ...prev, google: true }))
     
     try {
@@ -372,10 +384,35 @@ const Register = () => {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.6 }}
+              className="rounded-xl border border-border/50 bg-dark/40 p-4"
+            >
+              <label htmlFor="termsAccepted" className="flex cursor-pointer items-start gap-3">
+                <input
+                  id="termsAccepted"
+                  name="termsAccepted"
+                  type="checkbox"
+                  required
+                  checked={termsAccepted}
+                  onChange={(event) => setTermsAccepted(event.target.checked)}
+                  className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded border-border bg-dark text-primary accent-cyan-400 focus:ring-2 focus:ring-primary/50"
+                />
+                <span className="text-sm leading-6 text-text-secondary">
+                  I agree to the{' '}
+                  <span className="font-semibold text-primary">Terms and Conditions</span>
+                  {' '}and acknowledge the{' '}
+                  <span className="font-semibold text-primary">Privacy Policy</span>.
+                </span>
+              </label>
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.65 }}
             >
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !termsAccepted}
                 className="w-full bg-gradient-to-r from-primary to-accent hover:from-primary/90 hover:to-accent/90 text-dark font-bold py-4 px-4 rounded-xl transition-all duration-300 transform hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:transform-none shadow-lg shadow-primary/20 hover:shadow-primary/30 relative overflow-hidden group"
               >
                 <span className="relative z-10 flex items-center justify-center gap-2">
@@ -404,7 +441,7 @@ const Register = () => {
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ delay: 0.7 }}
+              transition={{ delay: 0.75 }}
               className="relative my-6"
             >
               <div className="absolute inset-0 flex items-center">
@@ -419,13 +456,13 @@ const Register = () => {
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.8 }}
+              transition={{ delay: 0.85 }}
               className="grid grid-cols-1"
             >
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
-                disabled={socialLoading.google || loading}
+                disabled={socialLoading.google || loading || !termsAccepted}
                 className="flex items-center justify-center gap-2.5 px-4 py-3 bg-dark/60 hover:bg-dark/80 border border-border/50 hover:border-primary/30 rounded-xl text-text-primary font-medium transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed group"
               >
                 {socialLoading.google ? (
@@ -459,7 +496,7 @@ const Register = () => {
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ delay: 0.9 }}
+              transition={{ delay: 0.95 }}
               className="text-center pt-2"
             >
               <p className="text-text-secondary text-sm">

@@ -30,13 +30,25 @@ const getAuthInstance = () => getAuth()
 const getDbInstance = () => getFirestore()
 
 const firebaseRequest = async (endpoint, payload) => {
-  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/${endpoint}?key=${process.env.FIREBASE_WEB_API_KEY}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  })
-  const data = await response.json()
-  return { response, data }
+  const configuredTimeout = Number.parseInt(process.env.FIREBASE_REQUEST_TIMEOUT_MS || '15000', 10)
+  const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0
+    ? configuredTimeout
+    : 15000
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+
+  try {
+    const response = await fetch(`https://identitytoolkit.googleapis.com/v1/${endpoint}?key=${process.env.FIREBASE_WEB_API_KEY}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+    const data = await response.json()
+    return { response, data }
+  } finally {
+    clearTimeout(timeout)
+  }
 }
 
 const sendEmailAction = async (requestType, payload) => {
@@ -145,8 +157,10 @@ router.post('/register', authLimiter, async (req, res) => {
         emailVerified: false
       })
 
-      await usernameRef.set({ uid: userRecord.uid, email, updatedAt: new Date() })
-      await db.collection('users').doc(userRecord.uid).set({
+      const now = new Date()
+      const batch = db.batch()
+      batch.set(usernameRef, { uid: userRecord.uid, email, updatedAt: now })
+      batch.set(db.collection('users').doc(userRecord.uid), {
         email,
         username,
         usernameNormalized: username,
@@ -155,11 +169,11 @@ router.post('/register', authLimiter, async (req, res) => {
         phoneNumber: phoneNumber || null,
         gender: gender || null,
         country: country || null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: now,
+        updatedAt: now,
         lastLogin: null,
-        memberSince: new Date(),
-        registrationDate: new Date(),
+        memberSince: now,
+        registrationDate: now,
         role: 'user',
         accountStatus: 'active',
         loginSecurity: {
@@ -173,6 +187,7 @@ router.post('/register', authLimiter, async (req, res) => {
         emailVerified: false,
         mfaEnabled: false
       })
+      await batch.commit()
     } catch (error) {
       await usernameRef.delete().catch(() => {})
       if (userRecord?.uid) await auth.deleteUser(userRecord.uid).catch(() => {})

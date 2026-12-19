@@ -176,9 +176,10 @@ const ResultCard = ({ result, audioBlob }) => {
     switch (verdict) {
       case 'Authentic':
         return 'success'
-      case 'Possible Deepfake':
+      case 'Deepfake':
       case 'Failed':
         return 'error'
+      case 'Possible Deepfake':
       case 'Uncertain':
       case 'Processing':
       case 'Unknown':
@@ -705,6 +706,8 @@ const ResultCard = ({ result, audioBlob }) => {
         }`}>
           {verdict === 'Authentic'
             ? '✓ Voice signature matches. This appears to be authentic.'
+            : verdict === 'Deepfake'
+            ? 'Voice similarity is too low. Deepfake or impersonation detected.'
             : verdict === 'Possible Deepfake'
             ? '⚠ Voice signature does not match. Possible deepfake or impersonation detected.'
             : verdict === 'Failed'

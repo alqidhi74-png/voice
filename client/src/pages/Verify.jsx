@@ -11,6 +11,7 @@ import { getVoiceprint } from '../services/userApi'
 import { verifyVoice } from '../services/api'
 import { useAuth } from '../contexts/AuthContext'
 import { useToast } from '../contexts/ToastContext'
+import { getVerificationVerdict } from '../utils/verificationVerdict'
 
 const MAX_UPLOAD_SIZE = 50 * 1024 * 1024
 const AUDIO_EXTENSIONS = new Set(['wav', 'mp3', 'ogg', 'oga', 'm4a', 'aac', 'flac', 'webm'])
@@ -82,9 +83,9 @@ const Verify = () => {
       let type = 'info'
       if (result.verdict === 'Authentic') {
         type = 'success'
-      } else if (result.verdict === 'Possible Deepfake' || result.status === 'failure') {
+      } else if (result.verdict === 'Deepfake' || result.status === 'failure') {
         type = 'error'
-      } else if (result.verdict === 'Uncertain') {
+      } else if (result.verdict === 'Possible Deepfake' || result.verdict === 'Uncertain') {
         type = 'warning'
       }
       const verdictLabel = result.verdict || 'Verification complete'
@@ -160,24 +161,6 @@ const Verify = () => {
       isMounted = false
     }
   }, [currentUser])
-
-  const mapDecisionToVerdict = (decision, status) => {
-    if (status && status !== 'success') {
-      if (status === 'failure') return 'Failed'
-      if (status === 'processing') return 'Processing'
-    }
-
-    switch (decision) {
-      case 'ACCEPT':
-        return 'Authentic'
-      case 'CHALLENGE':
-        return 'Uncertain'
-      case 'REJECT':
-        return 'Possible Deepfake'
-      default:
-        return decision || 'Uncertain'
-    }
-  }
 
   const handleRecordingComplete = (blob) => {
     setSelectedFile(null)
@@ -364,7 +347,7 @@ const Verify = () => {
 
         const verificationResult = {
           similarity,
-          verdict: mapDecisionToVerdict(decision, status),
+          verdict: getVerificationVerdict(similarity),
           decision: decision || null,
           status,
           timestamp: apiData.timestamp || new Date().toISOString(),
@@ -468,13 +451,7 @@ const Verify = () => {
       const referenceVector = flattenFeatureVector(storedFeatures)
       const biometricComparison = buildComparisonFromVectors(probeVector, referenceVector)
 
-      // Determine verdict
-      let verdict = 'Uncertain'
-      if (similarity >= 0.75) {
-        verdict = 'Authentic'
-      } else if (similarity < 0.5) {
-        verdict = 'Possible Deepfake'
-      }
+      const verdict = getVerificationVerdict(similarity)
 
       const verificationResult = {
         similarity,
@@ -810,7 +787,7 @@ const Verify = () => {
             </li>
             <li className="flex items-start">
               <span className="text-primary mr-2">•</span>
-              <span>Similarity score ≥85% = Authentic | &lt;60% = Possible Deepfake</span>
+              <span>Similarity score &lt;60% = Deepfake | 60% to &lt;85% = Possible Deepfake | ≥85% = Authentic</span>
             </li>
             <li className="flex items-start">
               <span className="text-primary mr-2">•</span>
