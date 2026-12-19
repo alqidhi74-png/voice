@@ -1,6 +1,6 @@
 """Combined Vercel entrypoint for the internal ML service."""
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 
 from services.antispoof_service import (
     AntiSpoofRequest,
@@ -32,6 +32,8 @@ async def health() -> dict:
 
 @app.get("/health/embedding")
 async def embedding_health() -> dict:
+    if embedding_service.model.classifier is None:
+        raise HTTPException(status_code=503, detail="Speaker embedding model unavailable")
     return {
         "status": "ok",
         "modelVersion": embedding_service.model_version,

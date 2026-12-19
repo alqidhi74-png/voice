@@ -19,6 +19,13 @@ import time
 from pathlib import Path
 from typing import Mapping, Optional, Sequence
 
+# Vercel's deployment bundler can strip runtime-required librosa stubs.
+if os.environ.get("VERCEL"):
+    os.environ.setdefault("NUMBA_CACHE_DIR", "/tmp/voice_identity_shield/numba")
+    os.environ.setdefault("HF_HOME", "/tmp/voice_identity_shield/huggingface")
+    from services.librosa_runtime import install
+    install()
+
 import librosa
 import numpy as np
 import torch
@@ -656,6 +663,8 @@ class EmbeddingModel:
 
     def infer(self, waveform: np.ndarray, sample_rate: int) -> np.ndarray:
         if self.classifier is None:
+            if os.environ.get("VERCEL"):
+                raise HTTPException(status_code=503, detail="Speaker embedding model unavailable")
             return np.zeros(self.embedding_dim, dtype=np.float32)
 
         waveform = _ensure_waveform_duration(waveform, sample_rate)
@@ -769,6 +778,8 @@ app = FastAPI(title="Embedding Service", version="0.1.0", description="Speaker e
 
 @app.get("/health")
 async def health() -> dict:
+    if os.environ.get("VERCEL") and service.model.classifier is None:
+        raise HTTPException(status_code=503, detail="Speaker embedding model unavailable")
     return {
         "status": "ok",
         "modelVersion": service.model_version,
