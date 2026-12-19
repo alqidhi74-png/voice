@@ -3,9 +3,10 @@ import { logger } from '../utils/logger.js'
 import { getFirestore } from '../config/firebase.js'
 import { getAntiSpoofHealthUrl, getEmbeddingHealthUrl } from '../config/serviceUrls.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
+import { mediaToolsReady } from '../services/audioPreprocessor.js'
 
 const router = express.Router()
-const HEALTH_TIMEOUT_MS = Number(process.env.HEALTH_CHECK_TIMEOUT_MS || 3000)
+const HEALTH_TIMEOUT_MS = Number(process.env.HEALTH_CHECK_TIMEOUT_MS || (process.env.VERCEL ? 30000 : 3000))
 
 const withTimeout = (promise, fallback) => new Promise(resolve => {
   const timeout = setTimeout(() => resolve(fallback), HEALTH_TIMEOUT_MS)
@@ -22,7 +23,7 @@ const fetchHealth = async url => {
     const response = await fetch(url, { signal: controller.signal })
     if (!response.ok) throw new Error(`Health endpoint returned ${response.status}`)
     const data = await response.json()
-    return { operational: true, modelVersion: data.modelVersion || data.model || null }
+    return { operational: true, modelVersion: data.modelVersion || data.model || null, productionReady: data.productionReady === true }
   } catch (error) {
     return { operational: false, error: error.name === 'AbortError' ? 'timeout' : 'unavailable' }
   } finally {
@@ -44,10 +45,10 @@ const checkDependencies = async () => {
 
   const placeholder = /placeholder|heuristic/i.test(antiSpoof.modelVersion || '')
   const productionModelRequired = process.env.REQUIRE_PRODUCTION_ANTISPOOF === 'true'
-  antiSpoof.productionReady = antiSpoof.operational && !placeholder
-  if (productionModelRequired && placeholder) antiSpoof.operational = false
+  antiSpoof.productionReady = antiSpoof.operational && !placeholder && antiSpoof.productionReady
+  if (productionModelRequired && !antiSpoof.productionReady) antiSpoof.operational = false
 
-  return { firebase, embedding, antiSpoof }
+  return { firebase, embedding, antiSpoof, mediaTools: { operational: mediaToolsReady() } }
 }
 
 /** Liveness: the Node process can answer requests. */

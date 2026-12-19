@@ -66,9 +66,10 @@ export const detectSynthetic = async (audioFilePath) => {
     const authenticityScore = 1 - syntheticScore
     const latencyMs = data.latencyMs ?? null
     const modelVersion = data.modelVersion || 'unknown'
-    const decision = data.decision || (syntheticScore < 0.5 ? 'bona_fide' : 'spoof')
+    const decision = data.decision
+    if (!['bona_fide', 'spoof'].includes(decision)) throw new Error('Invalid anti-spoof decision')
 
-    const placeholderModel = /placeholder|heuristic/i.test(modelVersion)
+    const placeholderModel = /placeholder|heuristic/i.test(modelVersion) || data.productionReady !== true
     if (process.env.REQUIRE_PRODUCTION_ANTISPOOF === 'true' && placeholderModel) {
       throw new Error('Configured anti-spoof service is a placeholder model')
     }

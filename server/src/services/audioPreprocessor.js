@@ -10,24 +10,38 @@ const ffmpeg = require('fluent-ffmpeg')
 import { promises as fs } from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
-import { execSync } from 'child_process'
+import { execFileSync } from 'child_process'
 import { logger } from '../utils/logger.js'
-
-// Check if FFmpeg is available
-let ffmpegAvailable = false
-try {
-  execSync('ffmpeg -version', { stdio: 'ignore' })
-  ffmpegAvailable = true
-  logger.info('✅ FFmpeg is available')
-} catch (error) {
-  ffmpegAvailable = false
-  logger.warn('⚠️  FFmpeg is not installed or not in PATH. Audio processing will fail.')
-  logger.warn('   Install FFmpeg: https://www.gyan.dev/ffmpeg/builds/')
-  logger.warn('   Or see: docs/FFMPEG_WINDOWS_MANUAL.md')
-}
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
+const mediaRoot = join(__dirname, '..', '..', 'vendor', 'media')
+const ffmpegPath = process.env.FFMPEG_PATH || (process.env.VERCEL ? join(mediaRoot, 'ffmpeg') : 'ffmpeg')
+const ffprobePath = process.env.FFPROBE_PATH || (process.env.VERCEL ? join(mediaRoot, 'ffprobe') : 'ffprobe')
+
+let ffmpegAvailable = false
+try {
+  execFileSync(ffmpegPath, ['-version'], { stdio: 'ignore', timeout: 5000 })
+  execFileSync(ffprobePath, ['-version'], { stdio: 'ignore', timeout: 5000 })
+  // fluent-ffmpeg needs actual paths only for bundled binaries, otherwise use PATH.
+  if (process.env.VERCEL || process.env.FFMPEG_PATH) ffmpeg.setFfmpegPath(ffmpegPath)
+  if (process.env.VERCEL || process.env.FFPROBE_PATH) ffmpeg.setFfprobePath(ffprobePath)
+  if (process.env.VERCEL) {
+    const wav = execFileSync(ffmpegPath, ['-v', 'error', '-f', 'lavfi', '-i',
+      'sine=frequency=440:duration=0.2', '-ar', '16000', '-ac', '1',
+      '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'], { timeout: 5000, maxBuffer: 100000 })
+    const probe = JSON.parse(execFileSync(ffprobePath, ['-v', 'error', '-show_streams',
+      '-of', 'json', '-i', 'pipe:0'], { input: wav, timeout: 5000, encoding: 'utf8' }))
+    if (!probe.streams?.some(stream => stream.codec_name === 'pcm_s16le' && stream.sample_rate === '16000')) {
+      throw new Error('Bundled FFmpeg encode/probe smoke test failed')
+    }
+  }
+  ffmpegAvailable = true
+  logger.info('FFmpeg and FFprobe are available')
+} catch (error) {
+  logger.error('FFmpeg or FFprobe unavailable:', error.message)
+}
+export const mediaToolsReady = () => ffmpegAvailable
 
 // Target sample rate (16kHz as per Technical Plan)
 const TARGET_SAMPLE_RATE = 16000
@@ -56,6 +70,9 @@ export const preprocessAudio = async (inputPath, outputPath, options = {}) => {
   return new Promise((resolve, reject) => {
     try {
       let command = ffmpeg(inputPath)
+        .inputOptions(['-protocol_whitelist file,pipe'])
+        .noVideo()
+        .duration(61)
         .audioCodec('pcm_s16le') // 16-bit PCM
         .audioChannels(TARGET_CHANNELS) // Mono
         .audioFrequency(targetSampleRate) // Resample to target rate
@@ -150,7 +167,7 @@ const getAudioMetadata = (filePath) => {
   }
 
   return new Promise((resolve, reject) => {
-    ffmpeg.ffprobe(filePath, (error, metadata) => {
+    ffmpeg.ffprobe(filePath, ['-protocol_whitelist', 'file,pipe'], (error, metadata) => {
       if (error) {
         reject(new Error(`Failed to get metadata: ${error.message}`))
         return

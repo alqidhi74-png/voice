@@ -28,6 +28,7 @@ if os.environ.get("VERCEL"):
 
 import librosa
 import numpy as np
+import soundfile as sf
 import torch
 import torch.nn.functional as F
 
@@ -722,6 +723,14 @@ def decode_audio(audio_base64: str) -> tuple[np.ndarray, int | None]:
         raise HTTPException(status_code=400, detail=f"Invalid base64 payload: {exc}") from exc
 
     buffer = io.BytesIO(raw)
+
+    # The server sends PCM WAV. Decode it explicitly rather than treating a failed WAV decode as raw samples.
+    if raw[:4] in (b"RIFF", b"RF64"):
+        try:
+            samples, sample_rate = sf.read(buffer, dtype="float32", always_2d=True)
+            return samples.mean(axis=1), int(sample_rate)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail="Invalid WAV audio") from exc
 
     try:
         waveform, sample_rate = torchaudio.load(buffer)

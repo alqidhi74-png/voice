@@ -5,6 +5,7 @@ import { authenticate } from '../middleware/auth.js'
 import { strictLimiter } from '../middleware/rateLimiter.js'
 import { logger } from '../utils/logger.js'
 import { mkdir } from 'fs/promises'
+import { AUDIO_UPLOAD_DIR, uploadLimit } from '../services/uploadConfig.js'
 import { extname, join } from 'path'
 import { preprocessAudio, validateAudioFile, cleanupFiles } from '../services/audioPreprocessor.js'
 import { getFirestore } from '../config/firebase.js'
@@ -20,8 +21,8 @@ const router = express.Router()
 
 // Configure multer for voice, audio, and video uploads. FFmpeg extracts the
 // audio stream from video containers during preprocessing.
-const uploadDir = process.env.UPLOAD_DIR || './uploads'
-const maxFileSize = parseInt(process.env.MAX_VERIFY_FILE_SIZE) || 50 * 1024 * 1024 // 50MB default
+const uploadDir = AUDIO_UPLOAD_DIR
+const maxFileSize = uploadLimit(process.env.MAX_VERIFY_FILE_SIZE, 50 * 1024 * 1024)
 const MEDIA_EXTENSIONS = new Map([
   ['audio/webm', 'webm'],
   ['audio/wav', 'wav'],
@@ -60,7 +61,7 @@ mkdir(uploadDir, { recursive: true }).catch(err => {
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, uploadDir)
+    mkdir(uploadDir, { recursive: true, mode: 0o700 }).then(() => cb(null, uploadDir), cb)
   },
   filename: (req, file, cb) => {
     const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1E9)}`
@@ -452,7 +453,7 @@ router.post(
       logger.info('Audio validation passed:', validation.metadata)
 
       // Step 2: Preprocess audio (denoise, VAD, normalize, resample to 16kHz)
-      const uploadDir = process.env.UPLOAD_DIR || './uploads'
+      const uploadDir = AUDIO_UPLOAD_DIR
       const processedFileName = `processed-${fileName.replace(/\.[^/.]+$/, '.wav')}`
       const processedFilePath = join(uploadDir, processedFileName)
       temporaryFiles.add(

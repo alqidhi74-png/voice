@@ -6,6 +6,8 @@ import { strictLimiter } from '../middleware/rateLimiter.js'
 import { logger } from '../utils/logger.js'
 import { dirname, join } from 'path'
 import { mkdir } from 'fs/promises'
+import { stageEncryptedAudio } from '../services/firestoreAudioStorage.js'
+import { AUDIO_UPLOAD_DIR, uploadLimit } from '../services/uploadConfig.js'
 import {
   preprocessAudio,
   validateAudioFile,
@@ -37,9 +39,9 @@ import { createTemporaryFileTracker } from '../services/temporaryFiles.js'
 const router = express.Router()
 
 // Configure multer for temporary audio uploads
-const uploadDir = process.env.UPLOAD_DIR || './uploads'
-const maxFileSize =
-  parseInt(process.env.MAX_FILE_SIZE) || 10 * 1024 * 1024 // 10MB default
+const uploadDir = AUDIO_UPLOAD_DIR
+const maxFileSize = uploadLimit(process.env.MAX_FILE_SIZE, 10 * 1024 * 1024)
+const cloudAudio = Boolean(process.env.VERCEL)
 
 // Local encrypted audio storage
 const encryptedAudioRoot = LOCAL_ENCRYPTED_AUDIO_ROOT
@@ -63,7 +65,7 @@ mkdir(uploadDir, { recursive: true }).catch(err => {
 })
 
 // Ensure encrypted local storage directory exists
-mkdir(encryptedAudioRoot, { recursive: true }).catch(err => {
+if (!cloudAudio) mkdir(encryptedAudioRoot, { recursive: true }).catch(err => {
   logger.error(
     'Failed to create encrypted audio directory:',
     err.message
@@ -72,7 +74,7 @@ mkdir(encryptedAudioRoot, { recursive: true }).catch(err => {
 
 const multerStorage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, uploadDir)
+    mkdir(uploadDir, { recursive: true, mode: 0o700 }).then(() => cb(null, uploadDir), cb)
   },
 
   filename: (req, file, cb) => {
@@ -538,7 +540,8 @@ router.post(
         fileName: encryptedFileName
       })
 
-      const audioStorageType = 'local'
+      const audioStorageType = cloudAudio ? 'firestore' : 'local'
+      const enrollmentBatch = db.batch()
 
       let audioUrl = null
       let audioEncryptionMetadata = null
@@ -582,10 +585,14 @@ router.post(
           })
 
         // Save encrypted biometric audio atomically with restrictive permissions.
-        await writeEncryptedAudioFile(localAudioPath, encryptedPayload)
+        if (cloudAudio) {
+          stageEncryptedAudio(db, enrollmentBatch, { userId, voiceprintId, payload: encryptedPayload })
+        } else {
+          await writeEncryptedAudioFile(localAudioPath, encryptedPayload)
+        }
 
         logger.info(
-          'Encrypted audio saved locally:',
+          'Encrypted audio prepared for storage:',
           {
             userId,
             voiceprintId,
@@ -602,7 +609,7 @@ router.post(
 
       } catch (storageError) {
         logger.error(
-          'Failed to save encrypted audio locally:',
+          'Failed to prepare encrypted audio:',
           storageError
         )
 
@@ -628,7 +635,7 @@ router.post(
         return res.status(500).json({
           success: false,
           error:
-            'Audio local storage failed',
+            'Encrypted audio storage failed',
           message:
             storageError.message
         })
@@ -652,10 +659,7 @@ router.post(
         // Voiceprint document
         // ------------------------------------------
 
-        await db
-          .collection('voiceprints')
-          .doc(voiceprintId)
-          .set({
+        enrollmentBatch.set(db.collection('voiceprints').doc(voiceprintId), {
             userId,
 
             encryptedEmbedding:
@@ -750,7 +754,7 @@ router.post(
             .collection('users')
             .doc(userId)
 
-        await userRef.set(
+        enrollmentBatch.set(userRef,
           {
             voiceprintId,
 
@@ -778,10 +782,7 @@ router.post(
         // Enrollment record
         // ------------------------------------------
 
-        await db
-          .collection('enrollments')
-          .doc(enrollmentId)
-          .set({
+        enrollmentBatch.set(db.collection('enrollments').doc(enrollmentId), {
             userId,
 
             voiceprintId,
@@ -821,6 +822,7 @@ router.post(
             updatedAt:
               new Date()
           })
+        await enrollmentBatch.commit()
 
       } catch (dbError) {
         logger.error(

@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, unlink, writeFile } from 'fs/promises'
 import { dirname, join, resolve } from 'path'
 import crypto from 'crypto'
+import { readEncryptedAudio, deleteEncryptedAudio } from './firestoreAudioStorage.js'
 
 const SAFE_ID = /^[A-Za-z0-9_-]{1,128}$/
 const SAFE_FILE_NAME = /^[A-Za-z0-9._-]{1,255}$/
@@ -112,6 +113,12 @@ export const resolveOwnedLocalAudio = ({
 
 export const readOwnedLocalAudio = async (options) => {
   const resolved = resolveOwnedLocalAudio(options)
+  if (options.voiceprintData.audioStorageType === 'firestore') {
+    const { getFirestore } = await import('../config/firebase.js')
+    return { ...resolved, buffer: await readEncryptedAudio(getFirestore(), {
+      voiceprintId: options.voiceprintId, userId: options.requestUserId
+    }) }
+  }
   return { ...resolved, buffer: await readFile(resolved.filePath) }
 }
 
@@ -134,6 +141,12 @@ export const writeEncryptedAudioFile = async (filePath, payload) => {
 
 export const deleteOwnedLocalAudio = async (options) => {
   const resolved = resolveOwnedLocalAudio(options)
+  if (options.voiceprintData.audioStorageType === 'firestore') {
+    const { getFirestore } = await import('../config/firebase.js')
+    return { ...resolved, ...await deleteEncryptedAudio(getFirestore(), {
+      voiceprintId: options.voiceprintId, userId: options.requestUserId
+    }) }
+  }
   try {
     await unlink(resolved.filePath)
     return { ...resolved, deleted: true }

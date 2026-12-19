@@ -28,7 +28,13 @@
           "format": "url",
           "env": "ML_SERVICE_URL"
         }
-      ]
+      ],
+      "functions": {
+        "**/*.js": {
+          "includeFiles": "vendor/media/**",
+          "maxDuration": 300
+        }
+      }
     }
   },
   "rewrites": [

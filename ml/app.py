@@ -42,14 +42,8 @@ async def embedding_health() -> dict:
 
 
 @app.get("/health/antispoof")
-async def antispoof_health() -> dict:
-    return {
-        "status": "ok",
-        "modelVersion": antispoof_service.model_version,
-        "threshold": antispoof_service.model.threshold,
-        "modelType": "heuristic_placeholder",
-        "productionReady": False,
-    }
+def antispoof_health() -> dict:
+    return antispoof_service.health()
 
 
 @app.post("/embed", response_model=EmbedResponse)
@@ -67,5 +61,5 @@ async def batch_embed(requests: list[EmbedRequest]) -> dict:
 
 
 @app.post("/antispoof", response_model=AntiSpoofResponse)
-async def antispoof(request: AntiSpoofRequest) -> AntiSpoofResponse:
+def antispoof(request: AntiSpoofRequest) -> AntiSpoofResponse:
     return antispoof_service.score(request)

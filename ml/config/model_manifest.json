@@ -8,10 +8,11 @@
     "exportedAt": null
   },
   "antispoof": {
-    "modelId": "spectral-heuristic-placeholder-v1",
-    "source": "spectral-heuristics",
-    "modelType": "heuristic_placeholder",
-    "productionReady": false,
+    "modelId": "aasist-asvspoof2019-la-a04c9863",
+    "source": "clovaai/aasist",
+    "modelType": "trained_aasist",
+    "productionReady": true,
+    "validationStatus": "pretrained_baseline_not_domain_validated",
     "decisionThreshold": 0.5,
     "sampleRate": 16000,
     "artifactPath": null,
