@@ -14,6 +14,7 @@ import io
 import json
 import logging
 import math
+import os
 import time
 from pathlib import Path
 from typing import Mapping, Optional, Sequence
@@ -100,7 +101,14 @@ def _ensure_waveform_duration(
 DEFAULT_EMBEDDING_DIM = 192
 DEFAULT_SAMPLE_RATE = 16000
 DEFAULT_MODEL_SOURCE = "speechbrain/spkrec-ecapa-voxceleb"
-CACHE_DIR = Path.home() / ".voice_identity_shield" / "models"
+CACHE_DIR = Path(
+    os.environ.get(
+        "ML_MODEL_CACHE_DIR",
+        "/tmp/voice_identity_shield/models"
+        if os.environ.get("VERCEL")
+        else str(Path.home() / ".voice_identity_shield" / "models"),
+    )
+)
 
 logger = logging.getLogger("voice_identity_shield.embedding_service")
 if not logger.handlers:

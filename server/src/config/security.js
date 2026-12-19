@@ -70,14 +70,21 @@ export const validateSecurityConfiguration = () => {
     }
   }
 
-  const allowInsecureMl = process.env.ALLOW_INSECURE_ML_SERVICES === 'true'
-  for (const [name, fallback] of [
-    ['EMBED_SERVICE_URL', 'http://localhost:8000/embed'],
-    ['ANTISPOOF_SERVICE_URL', 'http://localhost:8001/antispoof']
-  ]) {
-    const url = parseUrl(name, fallback)
-    if (production && url.protocol !== 'https:' && !LOOPBACK_HOSTS.has(url.hostname) && !allowInsecureMl) {
-      errors.push(`${name} must use HTTPS in production`)
+  if (process.env.ML_SERVICE_URL) {
+    const url = parseUrl('ML_SERVICE_URL')
+    if (!['http:', 'https:'].includes(url.protocol)) {
+      errors.push('ML_SERVICE_URL must use HTTP or HTTPS')
+    }
+  } else {
+    const allowInsecureMl = process.env.ALLOW_INSECURE_ML_SERVICES === 'true'
+    for (const [name, fallback] of [
+      ['EMBED_SERVICE_URL', 'http://localhost:8000/embed'],
+      ['ANTISPOOF_SERVICE_URL', 'http://localhost:8001/antispoof']
+    ]) {
+      const url = parseUrl(name, fallback)
+      if (production && url.protocol !== 'https:' && !LOOPBACK_HOSTS.has(url.hostname) && !allowInsecureMl) {
+        errors.push(`${name} must use HTTPS in production`)
+      }
     }
   }
 

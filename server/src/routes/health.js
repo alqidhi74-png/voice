@@ -1,6 +1,7 @@
 import express from 'express'
 import { logger } from '../utils/logger.js'
 import { getFirestore } from '../config/firebase.js'
+import { getAntiSpoofHealthUrl, getEmbeddingHealthUrl } from '../config/serviceUrls.js'
 import { authenticate, requireRole } from '../middleware/auth.js'
 
 const router = express.Router()
@@ -13,13 +14,6 @@ const withTimeout = (promise, fallback) => new Promise(resolve => {
     .catch(() => resolve(fallback))
     .finally(() => clearTimeout(timeout))
 })
-
-const serviceHealthUrl = (configured, fallbackPort) => {
-  const url = new URL(configured || `http://localhost:${fallbackPort}`)
-  url.pathname = '/health'
-  url.search = ''
-  return url.toString()
-}
 
 const fetchHealth = async url => {
   const controller = new AbortController()
@@ -44,8 +38,8 @@ const checkDependencies = async () => {
         logger.error('Firebase health check failed:', error.message)
         return { operational: false, error: 'unavailable' }
       }), { operational: false, error: 'timeout' }),
-    fetchHealth(serviceHealthUrl(process.env.EMBED_SERVICE_URL, 8000)),
-    fetchHealth(serviceHealthUrl(process.env.ANTISPOOF_SERVICE_URL, 8001))
+    fetchHealth(getEmbeddingHealthUrl()),
+    fetchHealth(getAntiSpoofHealthUrl())
   ])
 
   const placeholder = /placeholder|heuristic/i.test(antiSpoof.modelVersion || '')

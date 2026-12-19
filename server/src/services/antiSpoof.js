@@ -9,8 +9,8 @@
 
 import { logger } from '../utils/logger.js'
 import { readFile } from 'fs/promises'
+import { getAntiSpoofServiceUrl } from '../config/serviceUrls.js'
 
-const ANTISPOOF_SERVICE_URL = process.env.ANTISPOOF_SERVICE_URL || 'http://localhost:8001/antispoof'
 const ANTISPOOF_SERVICE_TIMEOUT_MS = parseInt(process.env.ANTISPOOF_SERVICE_TIMEOUT_MS || '15000', 10)
 
 /**
@@ -31,7 +31,7 @@ export const detectSynthetic = async (audioFilePath) => {
 
     let response
     try {
-      response = await fetch(ANTISPOOF_SERVICE_URL, {
+      response = await fetch(getAntiSpoofServiceUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

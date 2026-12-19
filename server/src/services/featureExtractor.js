@@ -9,8 +9,8 @@
 
 import { logger } from '../utils/logger.js'
 import { readFile } from 'fs/promises'
+import { getEmbeddingServiceUrl } from '../config/serviceUrls.js'
 
-const EMBED_SERVICE_URL = process.env.EMBED_SERVICE_URL || 'http://localhost:8000/embed'
 const EMBED_SERVICE_TIMEOUT_MS = parseInt(process.env.EMBED_SERVICE_TIMEOUT_MS || '15000', 10)
 
 // Placeholder embedding dimensions (ECAPA-TDNN typically produces 192-dim vectors)
@@ -34,7 +34,7 @@ export const extractEmbedding = async (audioFilePath) => {
 
     let response
     try {
-      response = await fetch(EMBED_SERVICE_URL, {
+      response = await fetch(getEmbeddingServiceUrl(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

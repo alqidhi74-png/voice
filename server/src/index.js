@@ -52,7 +52,13 @@ app.use(helmet())
 app.use(responseSecurity)
 
 // CORS configuration
-const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(',') || ['http://localhost:5173']
+const vercelOrigins = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+  .filter(Boolean)
+  .map(hostname => `https://${hostname}`)
+const allowedOrigins = [...new Set([
+  ...(process.env.ALLOWED_ORIGINS?.split(',').map(origin => origin.trim()).filter(Boolean) || ['http://localhost:5173']),
+  ...vercelOrigins
+])]
 app.use(cors({
   origin: (origin, callback) => {
     // Allow requests with no origin (mobile apps, Postman, etc.)

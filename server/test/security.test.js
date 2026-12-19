@@ -29,6 +29,12 @@ import { processVerification } from '../src/services/scoreFusion.js'
 import { createTemporaryFileTracker } from '../src/services/temporaryFiles.js'
 import { detectSynthetic } from '../src/services/antiSpoof.js'
 import {
+  getAntiSpoofHealthUrl,
+  getAntiSpoofServiceUrl,
+  getEmbeddingHealthUrl,
+  getEmbeddingServiceUrl
+} from '../src/config/serviceUrls.js'
+import {
   createLocalAudioReference,
   getLocalEncryptedAudioPath,
   readOwnedLocalAudio,
@@ -39,6 +45,30 @@ test('password policy accepts a strong password and rejects common weak values',
   assert.equal(evaluatePassword('Correct-Horse7!').valid, true)
   assert.equal(evaluatePassword('password123').valid, false)
   assert.equal(evaluatePassword('NoSymbols123').valid, false)
+})
+
+test('Vercel ML binding overrides legacy service URLs and preserves endpoint paths', () => {
+  const previous = {
+    ML_SERVICE_URL: process.env.ML_SERVICE_URL,
+    EMBED_SERVICE_URL: process.env.EMBED_SERVICE_URL,
+    ANTISPOOF_SERVICE_URL: process.env.ANTISPOOF_SERVICE_URL
+  }
+
+  process.env.ML_SERVICE_URL = 'https://ml.internal.example/base'
+  process.env.EMBED_SERVICE_URL = 'https://legacy.example/embed'
+  process.env.ANTISPOOF_SERVICE_URL = 'https://legacy.example/antispoof'
+
+  try {
+    assert.equal(getEmbeddingServiceUrl(), 'https://ml.internal.example/base/embed')
+    assert.equal(getAntiSpoofServiceUrl(), 'https://ml.internal.example/base/antispoof')
+    assert.equal(getEmbeddingHealthUrl(), 'https://ml.internal.example/base/health/embedding')
+    assert.equal(getAntiSpoofHealthUrl(), 'https://ml.internal.example/base/health/antispoof')
+  } finally {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
 })
 
 test('account locks on the third failure and only becomes admin-unlockable after 60 seconds', () => {
